@@ -1,8 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Check, Code2, Link2, Menu, X } from 'lucide-react'
-import { FloatingDock } from '@/components/floating-dock'
 
 const projects = [
   {
@@ -35,27 +34,127 @@ const projects = [
 ]
 
 const skills = ['Backend architecture', 'Python & TypeScript', 'Cloud infrastructure', 'AI integrations', 'Databases & APIs', 'Observability']
+const cursorImages = [
+  '/random-moving-svgs/cursor01.png',
+  '/random-moving-svgs/cursor02.png',
+  '/random-moving-svgs/cursor03.png',
+  '/random-moving-svgs/cursor04.png',
+  '/random-moving-svgs/cursor05.png',
+  '/random-moving-svgs/cursor06.png',
+]
+
+type CursorTrailItem = {
+  id: number
+  x: number
+  y: number
+  image: string
+  rotation: number
+}
 
 export default function Page() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [scrollPercentage, setScrollPercentage] = useState(0)
+  const [heroProgress, setHeroProgress] = useState(0)
+  const [cursorTrail, setCursorTrail] = useState<CursorTrailItem[]>([])
+  const heroRef = useRef<HTMLElement>(null)
+  const lastCursorPosition = useRef({ x: 0, y: 0 })
+  const cursorImageIndex = useRef(0)
+  const trailTimers = useRef<Set<number>>(new Set())
 
   useEffect(() => {
-    const handleScroll = () => {
+    let animationFrame = 0
+
+    const updateScrollState = () => {
       const scrollTop = window.scrollY
       const docHeight = document.documentElement.scrollHeight - window.innerHeight
       const scrollPercent = docHeight > 0 ? Math.round((scrollTop / docHeight) * 100) : 0
       setScrollPercentage(scrollPercent)
+
+      const hero = heroRef.current
+      if (hero) {
+        const scrollDistance = hero.offsetHeight - window.innerHeight
+        const heroScrollPosition = -hero.getBoundingClientRect().top
+        const progress = scrollDistance > 0
+          ? Math.min(1, Math.max(0, heroScrollPosition / scrollDistance))
+          : 0
+        setHeroProgress(progress)
+      }
     }
 
-    window.addEventListener('scroll', handleScroll)
-    return () => window.removeEventListener('scroll', handleScroll)
+    const handleScroll = () => {
+      cancelAnimationFrame(animationFrame)
+      animationFrame = requestAnimationFrame(updateScrollState)
+    }
+
+    updateScrollState()
+    window.addEventListener('scroll', handleScroll, { passive: true })
+    window.addEventListener('resize', handleScroll)
+    return () => {
+      cancelAnimationFrame(animationFrame)
+      window.removeEventListener('scroll', handleScroll)
+      window.removeEventListener('resize', handleScroll)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!window.matchMedia('(pointer: fine)').matches) return
+
+    const handlePointerMove = (event: PointerEvent) => {
+      const distance = Math.hypot(event.clientX - lastCursorPosition.current.x, event.clientY - lastCursorPosition.current.y)
+      if (distance < 72) return
+
+      const id = Date.now() + cursorImageIndex.current
+      const item = {
+        id,
+        x: event.clientX,
+        y: event.clientY,
+        image: cursorImages[cursorImageIndex.current % cursorImages.length],
+        rotation: Math.round(Math.random() * 24 - 12),
+      }
+
+      lastCursorPosition.current = { x: event.clientX, y: event.clientY }
+      cursorImageIndex.current += 1
+      setCursorTrail((trail) => [...trail.slice(-12), item])
+
+      const timer = window.setTimeout(() => {
+        setCursorTrail((trail) => trail.filter((trailItem) => trailItem.id !== id))
+        trailTimers.current.delete(timer)
+      }, 900)
+      trailTimers.current.add(timer)
+    }
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true })
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove)
+      trailTimers.current.forEach((timer) => window.clearTimeout(timer))
+    }
   }, [])
 
   const closeMenu = () => setMenuOpen(false)
+  const mediaStyle = {
+    width: `${13 + 87 * heroProgress}vw`,
+    height: `${42 + 58 * heroProgress}vh`,
+    borderRadius: `${64 * (1 - heroProgress)}px`,
+  }
+  const copyProgress = Math.min(heroProgress / 0.42, 1)
+  const copyStyle = {
+    opacity: 1 - copyProgress,
+    transform: `translateY(-${48 * copyProgress}px)`,
+  }
 
   return (
     <main className="portfolio-shell">
+      <div className="cursor-trail" aria-hidden="true">
+        {cursorTrail.map((item) => (
+          <img
+            className="cursor-trail-image"
+            key={item.id}
+            src={item.image}
+            alt=""
+            style={{ left: item.x, top: item.y, rotate: `${item.rotation}deg` }}
+          />
+        ))}
+      </div>
       <nav className="site-nav-new" aria-label="Main navigation">
         <a href="#works" className="nav-link-new">works</a>
         <a href="#top" className="nav-brand-new" aria-label="Aaditya Jaiswar home">
@@ -65,18 +164,30 @@ export default function Page() {
         <a href="#contact" className="nav-link-new">contact</a>
       </nav>
 
-      <section className="hero-new" id="top" aria-labelledby="hero-title">
-        <div className="hero-new-container">
+      <section className="hero-new" id="top" aria-labelledby="hero-title" ref={heroRef}>
+        <div className="hero-new-sticky">
+          <div
+            className="hero-media-frame"
+            style={mediaStyle}
+          >
+            <video
+              className="hero-profile-video"
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              aria-label="Aaditya Jaiswar showreel"
+            >
+              <source src="/assets/video_fabf89f34177.mp4" type="video/mp4" />
+            </video>
+          </div>
+
+          <div className="hero-new-container" style={copyStyle}>
           <div className="hero-new-left">
             <h1 id="hero-title">Hey,<br />I'm <span className="highlight-green">Aaditya</span></h1>
           </div>
-          
-          <div className="hero-new-center">
-            <div className="hero-image-wrapper">
-              <img src="/assets/profile-image.jpg" alt="Aaditya Jaiswar" className="hero-profile-image" onError={(e) => e.currentTarget.src = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 400%22%3E%3Crect fill=%22%23252a27%22 width=%22400%22 height=%22400%22/%3E%3C/svg%3E'} />
-            </div>
-          </div>
-          
+
           <div className="hero-new-right">
             <div className="hero-badge">
               <svg className="badge-icon" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
@@ -85,13 +196,14 @@ export default function Page() {
                 <circle cx="50" cy="50" r="8" fill="currentColor"/>
               </svg>
             </div>
-            <h2 className="hero-subtitle">Director &amp; Creative Lead, Founder of <span className="studio-name">ZHEESHEE studio</span></h2>
-            <p className="hero-description">I mix live action with CG — building worlds, inventing characters, making things that shouldn't exist look real. Or unreal. As long as you can't stop looking at it</p>
+            <h2 className="hero-subtitle">Backend Engineer &amp; AI Builder</h2>
+            <p className="hero-description">I build useful systems across APIs, cloud infrastructure, and AI - turning ambitious ideas into software people can rely on.</p>
           </div>
-        </div>
-        
-        <div className="hero-scroll-indicator">
+          </div>
+
+          <div className="hero-scroll-indicator">
           <span>{scrollPercentage} scroll</span>
+          </div>
         </div>
       </section>
 
@@ -105,7 +217,6 @@ export default function Page() {
 
       <section className="contact-section section-wrap" id="contact" aria-labelledby="contact-title"><div className="section-meta"><span>(03)</span><span>Get in touch</span><span>Open to good problems</span></div><div className="contact-content"><p className="hero-kicker">Have a system to untangle?</p><h2 id="contact-title">Let&apos;s build<br /><i>something reliable.</i></h2><a className="email-link" href="mailto:aadi.jaiswar@gmail.com">aadi.jaiswar@gmail.com <ArrowUpRight size={25} /></a></div><footer><span>© 2024 Aaditya Jaiswar</span><div><a href="https://github.com" target="_blank" rel="noreferrer" aria-label="Aaditya on GitHub"><Code2 size={17} /></a><a href="https://linkedin.com" target="_blank" rel="noreferrer" aria-label="Aaditya on LinkedIn"><Link2 size={17} /></a></div><span>Designed &amp; built with intent</span></footer></section>
 
-      <FloatingDock />
     </main>
   )
 }
