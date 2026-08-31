@@ -53,44 +53,105 @@ type CursorTrailItem = {
 
 export default function Page() {
   const [menuOpen, setMenuOpen] = useState(false)
-  const [scrollPercentage, setScrollPercentage] = useState(0)
-  const [heroProgress, setHeroProgress] = useState(0)
   const [cursorTrail, setCursorTrail] = useState<CursorTrailItem[]>([])
   const heroRef = useRef<HTMLElement>(null)
+  const mediaRef = useRef<HTMLDivElement>(null)
+  const copyRef = useRef<HTMLDivElement>(null)
+  const scrollIndicatorRef = useRef<HTMLSpanElement>(null)
   const lastCursorPosition = useRef({ x: 0, y: 0 })
   const cursorImageIndex = useRef(0)
   const trailTimers = useRef<Set<number>>(new Set())
+  // decoupled scroll target vs smoothed display progress
+  const targetProgressRef = useRef(0)
+  const displayProgressRef = useRef(0)
+  const lastFrameTimeRef = useRef(0)
+  const holdStartRef = useRef<number | null>(null) // timestamp when full-size hold began
 
   useEffect(() => {
-    let animationFrame = 0
+    let rafId = 0
 
-    const updateScrollState = () => {
-      const scrollTop = window.scrollY
-      const docHeight = document.documentElement.scrollHeight - window.innerHeight
-      const scrollPercent = docHeight > 0 ? Math.round((scrollTop / docHeight) * 100) : 0
-      setScrollPercentage(scrollPercent)
+    const applyProgress = (p: number) => {
+      const expandP = Math.min(p / 0.40, 1)
+      const shrinkP = p >= 0.40 ? Math.min((p - 0.40) / 0.40, 1) : 0
+      const vanishP = p >= 0.80 ? (p - 0.80) / 0.20 : 0
+      const sizeP = expandP - shrinkP
 
-      const hero = heroRef.current
-      if (hero) {
-        const scrollDistance = hero.offsetHeight - window.innerHeight
-        const heroScrollPosition = -hero.getBoundingClientRect().top
-        const progress = scrollDistance > 0
-          ? Math.min(1, Math.max(0, heroScrollPosition / scrollDistance))
-          : 0
-        setHeroProgress(progress)
+      if (mediaRef.current) {
+        const m = mediaRef.current
+        m.style.width = `${13 + 87 * sizeP}vw`
+        m.style.height = `${42 + 58 * sizeP}vh`
+        m.style.borderRadius = `${64 * (1 - sizeP)}px`
+        m.style.opacity = String(1 - vanishP)
+      }
+
+      if (copyRef.current) {
+        const copyP = Math.min(p / 0.20, 1)
+        copyRef.current.style.opacity = String(1 - copyP)
+        copyRef.current.style.transform = `translateY(-${48 * copyP}px)`
       }
     }
 
-    const handleScroll = () => {
-      cancelAnimationFrame(animationFrame)
-      animationFrame = requestAnimationFrame(updateScrollState)
+    const HOLD_AT = 0.40        // progress value where video is full size
+    const HOLD_DURATION = 2500  // ms to hold at full size
+    const POST_HOLD_DURATION = 1400 // ms for the full shrink+vanish after hold
+
+    const animate = (timestamp: number) => {
+      const dt = lastFrameTimeRef.current ? timestamp - lastFrameTimeRef.current : 16.67
+      lastFrameTimeRef.current = timestamp
+
+      const target = targetProgressRef.current
+      let p = displayProgressRef.current
+      const alpha = 1 - Math.pow(0.88, dt / 16.67)
+
+      if (target > HOLD_AT) {
+        const rawNext = p + (target - p) * alpha
+        if (rawNext >= HOLD_AT) {
+          if (holdStartRef.current === null) holdStartRef.current = timestamp
+          const holdElapsed = timestamp - holdStartRef.current
+          if (holdElapsed < HOLD_DURATION) {
+            p = HOLD_AT
+          } else {
+            // ease-in-out so the shrink starts and ends gently
+            const t = Math.min((holdElapsed - HOLD_DURATION) / POST_HOLD_DURATION, 1)
+            const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
+            p = HOLD_AT + (1 - HOLD_AT) * eased
+            if (t >= 1) holdStartRef.current = null
+          }
+        } else {
+          p = rawNext
+        }
+      } else {
+        holdStartRef.current = null
+        p = Math.abs(target - p) < 0.0003 ? target : p + (target - p) * alpha
+      }
+
+      displayProgressRef.current = p
+      applyProgress(p)
+      rafId = requestAnimationFrame(animate)
     }
 
-    updateScrollState()
+    const handleScroll = () => {
+      const hero = heroRef.current
+      if (!hero) return
+      const scrollDistance = hero.offsetHeight - window.innerHeight
+      const heroScrollPos = -hero.getBoundingClientRect().top
+      targetProgressRef.current = scrollDistance > 0
+        ? Math.min(1, Math.max(0, heroScrollPos / scrollDistance))
+        : 0
+
+      if (scrollIndicatorRef.current) {
+        const docHeight = document.documentElement.scrollHeight - window.innerHeight
+        const pct = docHeight > 0 ? Math.round((window.scrollY / docHeight) * 100) : 0
+        scrollIndicatorRef.current.textContent = `${pct} scroll`
+      }
+    }
+
+    handleScroll()
+    rafId = requestAnimationFrame(animate)
     window.addEventListener('scroll', handleScroll, { passive: true })
     window.addEventListener('resize', handleScroll)
     return () => {
-      cancelAnimationFrame(animationFrame)
+      cancelAnimationFrame(rafId)
       window.removeEventListener('scroll', handleScroll)
       window.removeEventListener('resize', handleScroll)
     }
@@ -131,16 +192,6 @@ export default function Page() {
   }, [])
 
   const closeMenu = () => setMenuOpen(false)
-  const mediaStyle = {
-    width: `${13 + 87 * heroProgress}vw`,
-    height: `${42 + 58 * heroProgress}vh`,
-    borderRadius: `${64 * (1 - heroProgress)}px`,
-  }
-  const copyProgress = Math.min(heroProgress / 0.42, 1)
-  const copyStyle = {
-    opacity: 1 - copyProgress,
-    transform: `translateY(-${48 * copyProgress}px)`,
-  }
 
   return (
     <main className="portfolio-shell">
@@ -168,7 +219,8 @@ export default function Page() {
         <div className="hero-new-sticky">
           <div
             className="hero-media-frame"
-            style={mediaStyle}
+            ref={mediaRef}
+            style={{ width: '13vw', height: '42vh', borderRadius: '64px', opacity: 1 }}
           >
             <video
               className="hero-profile-video"
@@ -179,13 +231,18 @@ export default function Page() {
               preload="metadata"
               aria-label="Aaditya Jaiswar showreel"
             >
-              <source src="/assets/video_fabf89f34177.mp4" type="video/mp4" />
+              <source src="/assets/scrolled-down.mp4" type="video/mp4" />
             </video>
           </div>
 
-          <div className="hero-new-container" style={copyStyle}>
+          <div className="hero-new-container" ref={copyRef}>
           <div className="hero-new-left">
-            <h1 id="hero-title">Hey,<br />I'm <span className="highlight-green">Aaditya</span></h1>
+            <h1 id="hero-title">
+              <span className="hero-name-group">
+                <span className="hey-label">Hey</span>
+                I'm <span className="highlight-green">Aaditya</span>
+              </span>
+            </h1>
           </div>
 
           <div className="hero-new-right">
@@ -202,7 +259,7 @@ export default function Page() {
           </div>
 
           <div className="hero-scroll-indicator">
-          <span>{scrollPercentage} scroll</span>
+          <span ref={scrollIndicatorRef}>0 scroll</span>
           </div>
         </div>
       </section>
